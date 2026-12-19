@@ -12,6 +12,7 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <arpa/inet.h>
+#include <netinet/tcp.h>
 #include <sys/types.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -959,7 +960,7 @@ serv_loop(void)
 {
     int r;
     int newconn, fd_max;
-    struct sockaddr_un cli_addr;
+    struct sockaddr_storage cli_addr;
     socklen_t sock_len;
     fd_set readfds;
     struct timeval timeout;
@@ -1102,6 +1103,10 @@ serv_loop(void)
                 debug("new client connected");
                 serv_cleanup_conn();
                 g.conn.sock = newconn;
+                if (is_tcp_sock(g.cmdopts->sockpath) ) {
+                    int opt = 1;
+                    setsockopt(newconn, IPPROTO_TCP, TCP_NODELAY, &opt, sizeof(opt));
+                }
                 Clock_gettime( & g.conn.pass.startime);
             }
         }
@@ -1170,6 +1175,7 @@ serv_main(struct st_cmdopts * cmdopts)
     int ret;
     int fd_conn;
     bool ontty = false;
+    bool is_tcp = false;
     struct winsize ws;
     struct sockaddr_un srv_addr = { 0 };
     struct st_spawn * spawn = NULL;
@@ -1178,6 +1184,7 @@ serv_main(struct st_cmdopts * cmdopts)
 
     g.cmdopts = cmdopts;
     spawn = & cmdopts->spawn;
+    is_tcp = is_tcp_sock(cmdopts->sockpath);
 
     /* get current winsize */
     if (isatty(STDIN_FILENO) ) {
@@ -1193,10 +1200,11 @@ serv_main(struct st_cmdopts * cmdopts)
     /*
      * check if the sockpath is in use
      */
-    if (1) {
+    if ( ! is_tcp) {
         debug("check if another server is using the sockfile");
         fd_conn = sock_connect(cmdopts->sockpath);
         if (fd_conn >= 0) {
+            close(fd_conn);
             fatal(ERROR_GENERAL, "sockpath in use");
         }
     }
@@ -1218,38 +1226,42 @@ serv_main(struct st_cmdopts * cmdopts)
         }
     }
 
-    /* socket() */
-    g.fd_listen = socket(AF_LOCAL, SOCK_STREAM, 0);
-    if (g.fd_listen < 0) {
-        fatal_sys("socket");
-    }
+    if (is_tcp) {
+        g.fd_listen = tcp_listen(cmdopts->sockpath);
+    } else {
+        /* socket() */
+        g.fd_listen = socket(AF_LOCAL, SOCK_STREAM, 0);
+        if (g.fd_listen < 0) {
+            fatal_sys("socket");
+        }
 
-    /* or bind() would fail: Address already in use (EADDRINUSE) */
-    unlink(cmdopts->sockpath);
+        /* or bind() would fail: Address already in use (EADDRINUSE) */
+        unlink(cmdopts->sockpath);
 
-    /* bind() */
-    memset(&srv_addr, 0, sizeof(srv_addr));
-    srv_addr.sun_family = AF_LOCAL;
-    strcpy(srv_addr.sun_path, cmdopts->sockpath);
-    /* don't let other users connect to my server! */
-    umask(0077);
-    if (bind(g.fd_listen, (struct sockaddr *) &srv_addr, sizeof(srv_addr) ) < 0) {
-        fatal_sys("bind");
-    }
+        /* bind() */
+        memset(&srv_addr, 0, sizeof(srv_addr));
+        srv_addr.sun_family = AF_LOCAL;
+        strcpy(srv_addr.sun_path, cmdopts->sockpath);
+        /* don't let other users connect to my server! */
+        umask(0077);
+        if (bind(g.fd_listen, (struct sockaddr *) &srv_addr, sizeof(srv_addr) ) < 0) {
+            fatal_sys("bind");
+        }
 
-    /* convert to full pathname */
-    {
-        char * fullpath = realpath(cmdopts->sockpath, NULL);
-        if (fullpath == NULL) {
-            fatal_sys("realpath(%s)", cmdopts->sockpath);
-        } else {
-            cmdopts->sockpath = fullpath;
+        /* convert to full pathname */
+        {
+            char * fullpath = realpath(cmdopts->sockpath, NULL);
+            if (fullpath == NULL) {
+                fatal_sys("realpath(%s)", cmdopts->sockpath);
+            } else {
+                cmdopts->sockpath = fullpath;
+            }
         }
     }
 
     /* start listening before becoming a daemon so client does not need to wait
      * before trying to connect */
-    if (listen(g.fd_listen, 0) < 0) {
+    if (listen(g.fd_listen, is_tcp ? 5 : 0) < 0) {
         fatal_sys("listen");
     }
 
@@ -1349,8 +1361,10 @@ serv_main(struct st_cmdopts * cmdopts)
     debug("ready to recv requests");
     serv_loop();
 
-    debug("removing %s", cmdopts->sockpath);
-    unlink(cmdopts->sockpath);
+    if ( ! is_tcp) {
+        debug("removing %s", cmdopts->sockpath);
+        unlink(cmdopts->sockpath);
+    }
 
     exit(0);
 }

@@ -10,6 +10,8 @@
 #include <ctype.h>
 #include <math.h>
 #include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/tcp.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -883,11 +885,197 @@ sig_handle(int signo, void (*handler)(int) )
     sigaction(signo, &act, NULL);
 }
 
+bool
+is_tcp_sock(const char * sockpath)
+{
+    return (sockpath != NULL && strncmp(sockpath, "tcp://", 6) == 0);
+}
+
+/*
+ * Parse "tcp://HOST:PORT", "tcp://[IPV6]:PORT", or "tcp://:PORT".
+ * Returns 0 on success, -1 on invalid format/port.
+ */
+int
+parse_tcp_addr(const char * sockpath, char * host, size_t host_len,
+               char * port, size_t port_len)
+{
+    const char * p;
+    const char * colon;
+    const char * port_str;
+    size_t hlen, plen;
+    long port_num;
+    char * end = NULL;
+
+    if ( ! is_tcp_sock(sockpath) ) {
+        return -1;
+    }
+
+    p = sockpath + 6;
+    if (*p == '\0') {
+        return -1;
+    }
+
+    if (*p == '[') {
+        const char * rbracket = strchr(p + 1, ']');
+        if (rbracket == NULL || rbracket == p + 1 || rbracket[1] != ':') {
+            return -1;
+        }
+        hlen = (size_t)(rbracket - (p + 1));
+        if (hlen >= host_len) {
+            return -1;
+        }
+        memcpy(host, p + 1, hlen);
+        host[hlen] = '\0';
+        port_str = rbracket + 2;
+    } else {
+        colon = strrchr(p, ':');
+        if (colon == NULL) {
+            return -1;
+        }
+        hlen = (size_t)(colon - p);
+        if (hlen >= host_len) {
+            return -1;
+        }
+        memcpy(host, p, hlen);
+        host[hlen] = '\0';
+        port_str = colon + 1;
+    }
+
+    plen = strlen(port_str);
+    if (plen == 0 || plen >= port_len) {
+        return -1;
+    }
+
+    port_num = strtol(port_str, &end, 10);
+    if (end == port_str || *end != '\0' || port_num < 1 || port_num > 65535) {
+        return -1;
+    }
+
+    memcpy(port, port_str, plen + 1);
+    return 0;
+}
+
+static void
+tcp_set_nodelay(int fd)
+{
+    int opt = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &opt, sizeof(opt));
+}
+
+static int
+tcp_connect(char * sockpath)
+{
+    char host[256];
+    char port[16];
+    struct addrinfo hints = { 0 };
+    struct addrinfo * res = NULL, * rp;
+    int ret, sock_fd = -1, saved_errno = 0;
+
+    if (parse_tcp_addr(sockpath, host, sizeof(host), port, sizeof(port)) < 0) {
+        fatal(ERROR_USAGE, "invalid tcp address: %s", sockpath);
+    }
+
+    if (host[0] == '\0') {
+        fatal(ERROR_USAGE, "tcp host is required for connect: %s", sockpath);
+    }
+
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    ret = getaddrinfo(host, port, &hints, &res);
+    if (ret != 0) {
+        fatal(ERROR_GENERAL, "getaddrinfo(%s:%s): %s", host, port, gai_strerror(ret));
+    }
+
+    for (rp = res; rp != NULL; rp = rp->ai_next) {
+        sock_fd = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+        if (sock_fd < 0) {
+            saved_errno = errno;
+            continue;
+        }
+        if (connect(sock_fd, rp->ai_addr, rp->ai_addrlen) == 0) {
+            tcp_set_nodelay(sock_fd);
+            break;
+        }
+        saved_errno = errno;
+        close(sock_fd);
+        sock_fd = -1;
+    }
+
+    freeaddrinfo(res);
+    if (sock_fd < 0) {
+        errno = saved_errno;
+    }
+    return sock_fd;
+}
+
+int
+tcp_listen(char * sockpath)
+{
+    char host[256];
+    char port[16];
+    struct addrinfo hints = { 0 };
+    struct addrinfo * res = NULL, * rp;
+    int ret, sock_fd = -1, opt = 1, saved_errno = 0;
+    const char * host_arg;
+
+    if (parse_tcp_addr(sockpath, host, sizeof(host), port, sizeof(port)) < 0) {
+        fatal(ERROR_USAGE, "invalid tcp address: %s", sockpath);
+    }
+
+    host_arg = (host[0] == '\0') ? NULL : host;
+
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_PASSIVE;
+
+    ret = getaddrinfo(host_arg, port, &hints, &res);
+    if (ret != 0) {
+        fatal(ERROR_GENERAL, "getaddrinfo(%s:%s): %s",
+              host_arg ? host_arg : "*", port, gai_strerror(ret));
+    }
+
+    for (rp = res; rp != NULL; rp = rp->ai_next) {
+        sock_fd = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+        if (sock_fd < 0) {
+            saved_errno = errno;
+            continue;
+        }
+
+        setsockopt(sock_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+#ifdef IPV6_V6ONLY
+        if (rp->ai_family == AF_INET6 && host_arg == NULL) {
+            int v6only = 0;
+            setsockopt(sock_fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
+        }
+#endif
+
+        if (bind(sock_fd, rp->ai_addr, rp->ai_addrlen) == 0) {
+            break;
+        }
+        saved_errno = errno;
+        close(sock_fd);
+        sock_fd = -1;
+    }
+
+    freeaddrinfo(res);
+    if (sock_fd < 0) {
+        errno = saved_errno;
+        fatal_sys("bind(%s)", sockpath);
+    }
+    return sock_fd;
+}
+
 int
 sock_connect(char * sockpath)
 {
     int sock_fd;
     struct sockaddr_un srv_addr = { 0 };
+
+    if (is_tcp_sock(sockpath) ) {
+        return tcp_connect(sockpath);
+    }
 
     /* connect to the socket */
     sock_fd = socket(AF_LOCAL, SOCK_STREAM, 0);

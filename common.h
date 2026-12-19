@@ -312,7 +312,11 @@ void fatal_sys(const char *fmt, ...);
 #endif
 
 void sig_handle(int signo, void (*handler)(int) );
+bool is_tcp_sock(const char * sockpath);
+int  parse_tcp_addr(const char * sockpath, char * host, size_t host_len,
+                    char * port, size_t port_len);
 int  sock_connect(char * sockpath);
+int  tcp_listen(char * sockpath);
 
 size_t   msg_size(ttlv_t *msg);
 void     msg_free(ttlv_t **msg);

@@ -39,6 +39,7 @@ Global options:\n\
     -debug | -d\n\
     -help | --help | -h\n\
     -sock SOCKFILE | -s SOCKFILE\n\
+    -sock tcp://HOST:PORT | -s tcp://HOST:PORT\n\
     -version | --version\n\
 \n\
 Environment variables:\n\
@@ -938,9 +939,15 @@ getargs(int argc, char **argv)
     if (g.cmdopts.sockpath == NULL && ! streq(g.cmdopts.cmd, CMD_CHKERR) ) {
         fatal(ERROR_USAGE, "-sock not specified");
     }
-    /* if sockfile exists it must be a socket file */
+    /* validate tcp address or check that existing sockfile is a socket file */
     if (g.cmdopts.sockpath != NULL) {
-        if (access(g.cmdopts.sockpath, F_OK) == 0) {
+        if (is_tcp_sock(g.cmdopts.sockpath) ) {
+            char host[256], port[16];
+            if (parse_tcp_addr(g.cmdopts.sockpath, host, sizeof(host),
+                               port, sizeof(port)) < 0) {
+                fatal(ERROR_USAGE, "invalid tcp address: %s", g.cmdopts.sockpath);
+            }
+        } else if (access(g.cmdopts.sockpath, F_OK) == 0) {
             struct stat st;
 
             if (stat(g.cmdopts.sockpath, & st) < 0) {

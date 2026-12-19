@@ -34,18 +34,35 @@ server as client commands.
     Show brief *sexpect* help.
 
 -sock SOCKFILE | -s SOCKFILE::
-    The socket file used for client/server communication.
+-sock tcp://HOST:PORT | -s tcp://HOST:PORT::
+    The local socket file or TCP address used for client/server communication.
     This option is required for most sub-commands.
 +
-You can save the _SOCKFILE_ in the *SEXPECT_SOCKFILE* environment variable so
-you don't need to specify the '*-sock*' option for each command.
+You can save the _SOCKFILE_ (or `tcp://` address) in the *SEXPECT_SOCKFILE*
+environment variable so you don't need to specify the '*-sock*' option for each
+command.
 For example:
 
     export SEXPECT_SOCKFILE=~/.sexpect-bash.sock
     sexpect spawn bash --norc
     ... ...
 +
-The socket file will be automatically created if it does not exist.
+A local socket file will be automatically created if it does not exist.
++
+For TCP communication, use `tcp://HOST:PORT` (or `tcp://[IPV6]:PORT` for IPv6
+literals). For '*sexpect spawn*', the host may be omitted (`tcp://:PORT`) to
+bind on all interfaces. For example:
+
+    # server
+    sexpect -s tcp://127.0.0.1:8888 spawn bash --norc
+    # or: sexpect -s tcp://:8888 spawn bash --norc
+
+    # client
+    export SEXPECT_SOCKFILE=tcp://127.0.0.1:8888
+    sexpect expect '$ '
++
+NOTE: TCP communication is unencrypted and unauthenticated. Bind to
+`127.0.0.1` or tunnel over SSH/VPN when used across untrusted networks.
 
 -version | --version::
     Show *sexpect* version.

@@ -9,6 +9,16 @@ and runs the specified _PROGRAM_ in background.
 Other `sexpect` sub-commands (`send`, `expect`, `wait`, ...) communicate to the
 server as _client_ commands.
 
+Client/server communication uses either a local Unix domain socket file
+(e.g. `-s /path/to/sexpect.sock`) or a TCP socket (e.g.
+`-s tcp://127.0.0.1:8888`, `-s tcp://[::1]:8888`, or `-s tcp://:8888` to bind
+all interfaces for `spawn`). The `SEXPECT_SOCKFILE` environment variable
+accepts the same formats.
+
+> **Security note:** TCP communication is unencrypted and unauthenticated.
+> Bind to `127.0.0.1` or tunnel over SSH/VPN when used across untrusted
+> networks.
+
 # How to build
 
 Sexpect uses [CMake](https://cmake.org/) for building.

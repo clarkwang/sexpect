@@ -68,6 +68,7 @@ foreach(t
         spawn-zombie-idle
         spawn-zombie-idle_02
         still-data-after-exit
+        tcp
        ) 
     addtest(${t})
     set_tests_properties(

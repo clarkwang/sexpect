@@ -1,13 +1,13 @@
 '\" t
 .\"     Title: sexpect
 .\"    Author: [see the "AUTHOR(S)" section]
-.\" Generator: Asciidoctor 2.0.18
-.\"      Date: 2026-01-16
+.\" Generator: Asciidoctor 2.0.26
+.\"      Date: 2026-12-20
 .\"    Manual: sexpect manual
 .\"    Source: sexpect 2.4.0
 .\"  Language: English
 .\"
-.TH "SEXPECT" "1" "2026-01-16" "sexpect 2.4.0" "sexpect manual"
+.TH "SEXPECT" "1" "2026-12-20" "sexpect 2.4.0" "sexpect manual"
 .ie \n(.g .ds Aq \(aq
 .el       .ds Aq '
 .ss \n[.ss] 0
@@ -35,12 +35,12 @@ sexpect \- Expect for Shells
 .SH "DESCRIPTION"
 .sp
 \fBsexpect\fP is another implementation of \fBExpect\fP which is specifically
-designed for \fBShell\fP scripts (sh, bash, ksh, zsh, ...).
+designed for \fBShell\fP scripts (sh, bash, ksh, zsh, .\|.\|.).
 .sp
 \fBsexpect\fP is designed in the client/server model.
 \*(Aq\fBsexpect spawn\fP\*(Aq starts the server (running as a daemon) and runs the
 specified \fIPROGRAM\fP in background.
-Other \fBsexpect\fP sub\-commands (\fBsend\fP, \fBexpect\fP, \fBwait\fP, ...) communicate to the
+Other \fBsexpect\fP sub\-commands (\fBsend\fP, \fBexpect\fP, \fBwait\fP, .\|.\|.) communicate to the
 server as client commands.
 .SH "GLOBAL OPTIONS"
 .sp
@@ -55,13 +55,14 @@ information will be displayed.
 Show brief \fBsexpect\fP help.
 .RE
 .sp
-\-sock SOCKFILE | \-s SOCKFILE
+\-sock SOCKFILE | \-s SOCKFILE, \-sock tcp://HOST:PORT | \-s tcp://HOST:PORT
 .RS 4
-The socket file used for client/server communication.
+The local socket file or TCP address used for client/server communication.
 This option is required for most sub\-commands.
 .sp
-You can save the \fISOCKFILE\fP in the \fBSEXPECT_SOCKFILE\fP environment variable so
-you don\(cqt need to specify the \*(Aq\fB\-sock\fP\*(Aq option for each command.
+You can save the \fISOCKFILE\fP (or \f(CRtcp://\fP address) in the \fBSEXPECT_SOCKFILE\fP
+environment variable so you don\(cqt need to specify the \*(Aq\fB\-sock\fP\*(Aq option for each
+command.
 For example:
 .sp
 .if n .RS 4
@@ -74,7 +75,46 @@ sexpect spawn bash \-\-norc
 .fi
 .if n .RE
 .sp
-The socket file will be automatically created if it does not exist.
+A local socket file will be automatically created if it does not exist.
+.sp
+For TCP communication, use \f(CRtcp://HOST:PORT\fP (or \f(CRtcp://[IPV6]:PORT\fP for IPv6
+literals). For \*(Aq\fBsexpect spawn\fP\*(Aq, the host may be omitted (\f(CRtcp://:PORT\fP) to
+bind on all interfaces. For example:
+.sp
+.if n .RS 4
+.nf
+.fam C
+# server
+sexpect \-s tcp://127.0.0.1:8888 spawn bash \-\-norc
+# or: sexpect \-s tcp://:8888 spawn bash \-\-norc
+.fam
+.fi
+.if n .RE
+.sp
+.if n .RS 4
+.nf
+.fam C
+# client
+export SEXPECT_SOCKFILE=tcp://127.0.0.1:8888
+sexpect expect \*(Aq$ \*(Aq
+.fam
+.fi
+.if n .RE
+.if n .sp
+.RS 4
+.it 1 an-trap
+.nr an-no-space-flag 1
+.nr an-break-flag 1
+.br
+.ps +1
+.B Note
+.ps -1
+.br
+.sp
+TCP communication is unencrypted and unauthenticated. Bind to
+\f(CR127.0.0.1\fP or tunnel over SSH/VPN when used across untrusted networks.
+.sp .5v
+.RE
 .RE
 .sp
 \-version | \-\-version
@@ -203,7 +243,7 @@ The \*(Aq\fBexpect\fP\*(Aq sub\-command supports the following options:
 Used with \*(Aq\fB\-re PATTERN\fP\*(Aq. Compile the \fIPATTERN\fP for newline\-sensitive matching
 by passing the \fBREG_NEWLINE\fP flag to \fBregcomp(3)\fP.
 By default, newline is a completely ordinary
-character with no special meaning.  With this flag, bracket expressions \fB[^...]\fP
+character with no special meaning.  With this flag, bracket expressions \fB[^.\|.\|.]\fP
 and \fB\*(Aq.\*(Aq\fP never match newline, a \fB\*(Aq^\*(Aq\fP anchor matches the null string after any
 newline in the string in addition to its normal function, and the \fB\*(Aq$\*(Aq\fP anchor matches the
 null string before any newline in the string in addition to its normal function.
@@ -319,7 +359,7 @@ Other supported escapes:
 .nf
 .fam C
 \(rse \(rsE : ESC, the escape char.
-\(rscX   : CTRL\-X, e.g. \(rscc will be converted to the CTRL\-C char.
+\(rscX\&   : CTRL\-X, e.g. \(rscc will be converted to the CTRL\-C char.
 .fam
 .fi
 .if n .RE
@@ -411,7 +451,7 @@ matches.
 Dynamically monitor output from the spawned process and if the output
 matches the \fBPATTERN\fP then change the matching part to \fBREPLACE\fP.
 .sp
-\fBREPLACE\fP can include \fB(0)\fP, \fB(1)\fP, \fB(2)\fP, ..., \fB(9)\fP for RE match groups.
+\fBREPLACE\fP can include \fB(0)\fP, \fB(1)\fP, \fB(2)\fP, .\|.\|., \fB(9)\fP for RE match groups.
 \fB(0)\fP is for the whole match and \fB(1)\fP .. \fB(9)\fP for corresponding subgroups.
 For example, \fB\-subst "(foo)(bar)::(0)\-(1)\-(2)"\fP would change \fB"foobar"\fP to
 \fB"foobar\-foo\-bar"\fP.
@@ -537,7 +577,7 @@ Only the following signal names are supported:
 .if n .RS 4
 .nf
 .fam C
-SIGCONT SIGHUP  SIGINT  SIGKILL SIGQUIT
+SIGCONT SIGHUP\&  SIGINT\&  SIGKILL SIGQUIT
 SIGSTOP SIGTERM SIGUSR1 SIGUSR2
 .fam
 .fi
