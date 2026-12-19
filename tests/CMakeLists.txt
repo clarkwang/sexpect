@@ -11,7 +11,7 @@ FUNCTION(addtest t)
     set(env BINDIR=${CMAKE_BINARY_DIR}
             SRCDIR=${CMAKE_SOURCE_DIR}
             TNAME=${t}
-            PATH=${CMAKE_BINARY_DIR}:${CMAKE_BINARY_DIR}/tests:$ENV{PATH}
+            PATH=${CMAKE_BINARY_DIR}:${CMAKE_BINARY_DIR}/tests:/opt/homebrew/bin:/usr/local/bin:$ENV{PATH}
             SEXPECT_SOCKFILE=${CMAKE_BINARY_DIR}/tests/TEST_${t}.sock
     )
     set_tests_properties(
